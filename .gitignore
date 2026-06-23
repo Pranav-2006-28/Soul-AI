@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+venv/
+.venv/
+
+# Environment
+.env
+.env.local
+
+# Data (large files)
+backend/data/raw_audio/*
+backend/data/voice_samples/*
+backend/data/memory_db/*
+backend/static/*.wav
+!backend/data/raw_audio/.gitkeep
+!backend/data/voice_samples/.gitkeep
+!backend/data/memory_db/.gitkeep
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

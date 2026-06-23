@@ -1,0 +1,24 @@
+/**
+ * App.css — Component-level styles for Digital Soul.
+ *
+ * Most styling is handled via index.css utility classes and
+ * inline styles in components. This file holds any additional
+ * component-specific overrides.
+ */
+
+/* Smooth transitions on input focus */
+input:focus {
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+/* Prevent iOS zoom on input focus */
+@media screen and (max-width: 768px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Hover scale effect for interactive buttons */
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
