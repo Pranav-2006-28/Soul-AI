@@ -8,6 +8,9 @@
     <img src="https://img.shields.io/badge/Vite-B73BFE?style=for-the-badge&logo=vite&logoColor=FFD62E" alt="Vite" />
     <img src="https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+    <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=FastAPI&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch" />
+    <img src="https://img.shields.io/badge/NVIDIA%20CUDA-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="Nvidia CUDA" />
     <img src="https://img.shields.io/badge/SQLite-07405E?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
   </p>
 </div>
@@ -18,6 +21,7 @@
 - [About the Project](#-about-the-project)
 - [Key Features](#-key-features)
 - [Architecture & Tech Stack](#-architecture--tech-stack)
+- [Hardware Acceleration](#-hardware-acceleration-cuda)
 - [Folder Structure](#-folder-structure)
 - [Getting Started](#-getting-started)
   - [Prerequisites](#prerequisites)
@@ -38,9 +42,10 @@
 
 ## 🚀 Key Features
 
-- **🎙️ Voice Interaction (TTS & STT)**: Speak to the AI and have it reply with a generated voice.
-- **🧠 Infinite Memory (ChromaDB)**: The AI remembers past conversations, maintaining context over long periods.
+- **🎙️ Voice Interaction (TTS & STT)**: Speak to the AI and have it reply with a generated voice. Uses `Coqui-TTS` for stunning voice synthesis and `Faster-Whisper` for blazing-fast speech recognition.
+- **🧠 Infinite Memory (ChromaDB)**: The AI remembers past conversations, maintaining context over long periods using Vector Embeddings (`sentence-transformers`).
 - **🎭 Personas**: Interact with different unique AI personalities.
+- **⚡ High-Performance API**: Backend powered by `FastAPI` for async operations and ultra-low latency.
 - **💬 Real-Time Chat Interface**: A gorgeous, responsive React-based chat UI.
 - **🗄️ Local Data Privacy**: Uses local SQLite for conversation history and user profiles.
 
@@ -49,14 +54,28 @@
 ## 🏗️ Architecture & Tech Stack
 
 ### Frontend (Client-Side)
-- **Framework**: React 18 + Vite (Blazing fast builds)
-- **Language**: TypeScript (Strict typing for robust code)
+- **Framework**: React 18 + Vite
+- **Language**: TypeScript
 - **Styling**: Vanilla CSS / Modules
 
 ### Backend (Server-Side)
-- **Core**: Python
-- **Database**: SQLite (Relational), ChromaDB (Vector DB for AI Memories)
-- **AI Modules**: Transcription (`whisper`/Speech-to-text), Text-to-Speech (`TTS`), and Memory Chunking.
+- **Core Framework**: Python with **FastAPI** & Uvicorn
+- **AI / Deep Learning**: **PyTorch**
+- **Speech-to-Text**: `faster-whisper`
+- **Text-to-Speech**: `coqui-tts`
+- **LLM Integration**: `google-genai`
+- **Database**: 
+  - Relational Data: **SQLite**
+  - Vector Data: **ChromaDB**
+
+---
+
+## 🏎️ Hardware Acceleration (CUDA)
+
+This project relies heavily on Deep Learning models for voice generation, speech transcription, and embedding generations.
+
+**NVIDIA CUDA** is highly recommended and actively used to accelerate operations in PyTorch. 
+- If you have an NVIDIA GPU, ensure that the appropriate [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) and cuDNN libraries are installed to enable GPU acceleration, which drastically reduces response times for voice interactions.
 
 ---
 
@@ -65,11 +84,11 @@
 ```mermaid
 graph TD;
     Root["Soul-AI (Root)"]
-    Root --> Backend["/backend (Python API & AI)"]
+    Root --> Backend["/backend (FastAPI & PyTorch)"]
     Root --> Frontend["/frontend (React UI)"]
     
     Backend --> DB["/data (SQLite & ChromaDB)"]
-    Backend --> Scripts["transcribe.py, voice.py, db.py"]
+    Backend --> Scripts["transcribe.py, voice.py, db.py, main.py"]
     
     Frontend --> Src["/src (React Components)"]
     Frontend --> Assets["/assets"]
@@ -85,6 +104,7 @@ Follow these steps to run **Soul-AI** locally on your machine.
 Make sure you have the following installed:
 - [Node.js](https://nodejs.org/) (v16 or higher)
 - [Python](https://www.python.org/) (v3.9 or higher)
+- [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (Optional, but highly recommended for NVIDIA GPU owners)
 - [Git](https://git-scm.com/)
 
 ---
@@ -109,7 +129,7 @@ source venv/bin/activate
 # Install the required dependencies
 pip install -r requirements.txt
 
-# Run the backend server (FastAPI/Flask)
+# Run the FastAPI server
 python main.py
 ```
 
@@ -139,6 +159,8 @@ npm run dev
 - [x] Initial Repository Setup
 - [x] Database Schema & SQLite integration
 - [x] Basic React Chat Interface
+- [x] Integrate PyTorch & CUDA for AI models
+- [x] FastAPI Backend Architecture
 - [ ] Implement Full Voice Cloning / Text-to-Speech
 - [ ] Vector Memory (ChromaDB) refinements
 - [ ] User Authentication & Multi-user support
