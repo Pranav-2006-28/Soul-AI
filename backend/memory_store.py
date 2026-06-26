@@ -5,20 +5,21 @@ Uses ChromaDB's built-in SentenceTransformerEmbeddingFunction to automatically
 embed text chunks using the all-MiniLM-L6-v2 model (runs locally, ~90MB).
 """
 
+from __future__ import annotations
+
 import os
 import chromadb
 from chromadb.utils import embedding_functions
 
 # Paths
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data", "memory_db")
-COLLECTION_NAME = "memories"
 
 # Embedding model — small, fast, runs on CPU
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
 
 # Singleton instances
 _client: chromadb.PersistentClient | None = None
-_collection = None
+_collections = {} # Cache collections by name
 _embedding_fn = None
 
 
@@ -34,34 +35,39 @@ def _get_embedding_fn():
     return _embedding_fn
 
 
-def _get_collection():
-    """Get or create the ChromaDB collection."""
-    global _client, _collection
-    if _collection is None:
+def _get_collection(collection_name: str):
+    """Get or create the ChromaDB collection dynamically."""
+    global _client, _collections
+    
+    if _client is None:
         os.makedirs(DATA_DIR, exist_ok=True)
         print(f"[memory] Initializing ChromaDB at: {DATA_DIR}")
         _client = chromadb.PersistentClient(path=DATA_DIR)
-        _collection = _client.get_or_create_collection(
-            name=COLLECTION_NAME,
+        
+    if collection_name not in _collections:
+        _collections[collection_name] = _client.get_or_create_collection(
+            name=collection_name,
             embedding_function=_get_embedding_fn(),
             metadata={"hnsw:space": "cosine"},  # Use cosine similarity
         )
-        print(f"[memory] Collection '{COLLECTION_NAME}' ready. "
-              f"Contains {_collection.count()} memories.")
-    return _collection
+        print(f"[memory] Collection '{collection_name}' ready. "
+              f"Contains {_collections[collection_name].count()} memories.")
+              
+    return _collections[collection_name]
 
 
-def add_memories(chunks: list[dict]) -> int:
+def add_memories(collection_name: str, chunks: list[dict]) -> int:
     """
     Store memory chunks in ChromaDB.
 
     Args:
+        collection_name: Name of the person's collection
         chunks: List of dicts with 'topic', 'text', and 'tags' fields.
 
     Returns:
         Number of memories stored.
     """
-    collection = _get_collection()
+    collection = _get_collection(collection_name)
 
     documents = []
     metadatas = []
@@ -89,11 +95,12 @@ def add_memories(chunks: list[dict]) -> int:
     return len(documents)
 
 
-def query_memories(question: str, n_results: int = 5) -> list[dict]:
+def query_memories(collection_name: str, question: str, n_results: int = 5) -> list[dict]:
     """
     Find the most relevant memories for a given question.
 
     Args:
+        collection_name: Name of the person's collection
         question: The user's question text.
         n_results: Number of results to return (default 5).
 
@@ -101,7 +108,7 @@ def query_memories(question: str, n_results: int = 5) -> list[dict]:
         List of dicts with 'topic', 'text', 'tags', and 'distance' fields,
         sorted by relevance (most relevant first).
     """
-    collection = _get_collection()
+    collection = _get_collection(collection_name)
 
     if collection.count() == 0:
         print("[memory] No memories stored yet.")
@@ -131,14 +138,14 @@ def query_memories(question: str, n_results: int = 5) -> list[dict]:
     return memories
 
 
-def get_all_topics() -> list[dict]:
+def get_all_topics(collection_name: str) -> list[dict]:
     """
-    Get all stored memory topics.
+    Get all stored memory topics for a specific person.
 
     Returns:
         List of dicts with 'topic' and 'tags' fields.
     """
-    collection = _get_collection()
+    collection = _get_collection(collection_name)
 
     if collection.count() == 0:
         return []
@@ -159,17 +166,19 @@ def get_all_topics() -> list[dict]:
     return topics
 
 
-def get_memory_count() -> int:
-    """Return the total number of stored memories."""
-    return _get_collection().count()
+def get_memory_count(collection_name: str) -> int:
+    """Return the total number of stored memories for a person."""
+    return _get_collection(collection_name).count()
 
 
-def clear_memories():
-    """Delete all memories and reset the collection."""
-    global _collection
+def delete_person_collection(collection_name: str):
+    """Delete a person's entire memory collection."""
+    global _client, _collections
     if _client is not None:
-        _client.delete_collection(COLLECTION_NAME)
-        _collection = None
-        print("[memory] All memories cleared.")
-    # Re-create empty collection
-    _get_collection()
+        try:
+            _client.delete_collection(collection_name)
+            if collection_name in _collections:
+                del _collections[collection_name]
+            print(f"[memory] Collection '{collection_name}' deleted.")
+        except Exception as e:
+            print(f"[memory] Failed to delete collection '{collection_name}': {e}")

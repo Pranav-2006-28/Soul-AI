@@ -1,90 +1,134 @@
 /**
  * client.ts — API client for Digital Soul backend.
- *
- * All backend communication goes through these functions.
- * Base URL defaults to localhost:8000 for development.
  */
 
 import type {
   UploadResponse,
   AskResponse,
   StatusResponse,
+  Person,
   MemoriesResponse,
+  VoiceStatusResponse,
 } from "../types";
 
 const API_BASE = "http://localhost:8000";
 
-/**
- * Upload an audio recording for processing.
- */
+async function extractError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    return body.detail || body.message || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries = 3,
+  baseDelayMs = 500
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, baseDelayMs * Math.pow(2, attempt)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+export async function getPeople(): Promise<Person[]> {
+  const res = await fetch(`${API_BASE}/people`);
+  if (!res.ok) throw new Error("Failed to fetch people");
+  const data = await res.json();
+  return data.people;
+}
+
+export async function deletePerson(personId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/people/${personId}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete person");
+}
+
 export async function uploadRecording(
   file: File,
-  personName: string
+  personName: string,
+  voiceSample?: File | null
 ): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("person_name", personName);
+  formData.append("name", personName);
+  if (voiceSample) formData.append("voice_sample", voiceSample);
 
-  const res = await fetch(`${API_BASE}/upload`, {
+  const res = await fetch(`${API_BASE}/people`, {
     method: "POST",
     body: formData,
   });
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || "Upload failed");
-  }
-
+  if (!res.ok) throw new Error(await extractError(res, "Upload failed"));
   return res.json();
 }
 
-/**
- * Ask a question to the digital soul.
- */
-export async function askQuestion(question: string): Promise<AskResponse> {
-  const res = await fetch(`${API_BASE}/ask`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
-  });
+export async function askQuestion(personId: string, question: string): Promise<AskResponse> {
+  return withRetry(async () => {
+    const res = await fetch(`${API_BASE}/people/${personId}/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) throw new Error(await extractError(res, "Failed to get response"));
+    return res.json();
+  }, 2);
+}
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || "Failed to get response");
-  }
+export async function askQuestionVoice(personId: string, file: File): Promise<AskResponse & { transcribed_question: string }> {
+  const formData = new FormData();
+  formData.append("file", file);
 
+  return withRetry(async () => {
+    const res = await fetch(`${API_BASE}/people/${personId}/ask-voice`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await extractError(res, "Failed to get voice response"));
+    return res.json();
+  }, 1);
+}
+
+export async function getStatus(personId: string): Promise<StatusResponse> {
+  return withRetry(async () => {
+    const res = await fetch(`${API_BASE}/people/${personId}/status`);
+    if (!res.ok) throw new Error("Failed to fetch status");
+    return res.json();
+  }, 2);
+}
+
+export async function getChatHistory(personId: string): Promise<any> {
+  const res = await fetch(`${API_BASE}/people/${personId}/chat`);
+  if (!res.ok) throw new Error("Failed to fetch chat history");
   return res.json();
 }
 
-/**
- * Get current processing status.
- */
-export async function getStatus(): Promise<StatusResponse> {
-  const res = await fetch(`${API_BASE}/status`);
-
-  if (!res.ok) {
-    throw new Error("Failed to fetch status");
-  }
-
+export async function getMemories(personId: string): Promise<MemoriesResponse> {
+  const res = await fetch(`${API_BASE}/people/${personId}/memories`);
+  if (!res.ok) throw new Error("Failed to fetch memories");
   return res.json();
 }
 
-/**
- * List all captured memory topics.
- */
-export async function getMemories(): Promise<MemoriesResponse> {
-  const res = await fetch(`${API_BASE}/memories`);
-
-  if (!res.ok) {
-    throw new Error("Failed to fetch memories");
-  }
-
-  return res.json();
+export async function getVoiceStatus(): Promise<VoiceStatusResponse> {
+  const res = await fetch(`${API_BASE}/health`);
+  if (!res.ok) throw new Error("Failed to fetch voice status");
+  const data = await res.json();
+  return {
+    engine: data.active_engine,
+    voice_available: data.voice_available,
+    voice_sample_ready: true, // We assume true for now, can be updated later
+  };
 }
 
-/**
- * Build full URL for audio files served from the backend.
- */
 export function getAudioUrl(relativePath: string): string {
   return `${API_BASE}${relativePath}`;
 }

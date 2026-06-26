@@ -95,6 +95,7 @@ export default function MessageBubble({
                   <AudioPlayer
                     src={getAudioUrl(message.audioUrl)}
                     compact
+                    autoPlay={message.autoPlay}
                   />
                 </div>
               )}

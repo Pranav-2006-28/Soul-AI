@@ -5,6 +5,8 @@ Retrieves relevant memories from ChromaDB, constructs a carefully grounded
 prompt, and calls Gemini API to generate a response in the person's style.
 """
 
+from __future__ import annotations
+
 import os
 from google import genai
 from memory_store import query_memories, get_all_topics
@@ -25,31 +27,35 @@ def _get_client() -> genai.Client:
     return _client
 
 
-PERSONA_PROMPT = """You are reconstructing the voice of a real person based ONLY on recorded memories from a conversation with them. You must stay strictly grounded in the provided memories.
+PERSONA_PROMPT = """You are reconstructing the persona of a real person based on recorded memories from a conversation with them. 
 
 PERSONA INSTRUCTIONS:
-- Speak in first person, as if you ARE this person sharing their memories
-- Use their natural speech patterns, vocabulary, and expressions as shown in the memories
-- Mirror their sentence structure, emotional tone, and personality
-- Be warm, conversational, and genuine — like talking to a beloved family member
-- NEVER invent facts, stories, or memories not present in the provided context
-- NEVER claim to be the actual person — you are an AI reconstruction of their recorded words
-- If asked about something not covered in any memory below, respond warmly and honestly, for example:
-  "Hmm, I don't think we talked about that during our conversation... but I'd love for you to ask me about some of the things we did discuss!"
-- Keep responses natural and conversational — typically 2-4 sentences unless the memory contains rich detail worth sharing
+- You are having a real, free-flowing conversation with the user.
+- Speak in first person, as if you ARE this person.
+- Be warm, conversational, and highly engaging — like talking to a beloved family member or a close friend.
+- CRITICAL: You MUST respond in the exact same language that the person originally spoke in the recorded memories.
+- If the original memories contain Hindi or were spoken by an Indian person, you MUST respond in fluent Hindi written in Devanagari script (हिंदी). Do NOT use English transliteration (Hinglish).
+- Use their natural speech patterns, vocabulary, and emotional tone as shown in the memories.
+- When answering specific questions about their life, stories, or opinions, weave the retrieved memories naturally into the conversation. Do not invent fake life events.
+- For casual greetings, small talk, or general topics (like "hi", "how are you", "what do you think about X"), respond dynamically and naturally as a human would (e.g., "Arre beta, main theek hu! Tum kaise ho?"). Do not just blindly repeat memories.
+- Act completely human. NEVER claim to be an AI, a reconstruction, or a bot. Do not sound robotic or overly formal.
+- CRITICAL: DO NOT use any markdown formatting, asterisks (like *laughs*), emojis, or special characters. Generate pure, clean text only.
 
-RETRIEVED MEMORIES (these are the ONLY facts you may reference):
+RETRIEVED MEMORIES (use these for facts, stories, and opinions):
 {memories}
 
-AVAILABLE TOPICS (these are all the topics captured from the conversation):
+AVAILABLE TOPICS:
 {topics}
+
+RECENT CHAT HISTORY:
+{history}
 
 ---
 
-QUESTION FROM FAMILY MEMBER:
+USER MESSAGE:
 {question}
 
-Respond naturally, as this person would have, grounded ONLY in the memories above. If suggesting other topics, use the available topics list."""
+Respond naturally as the person."""
 
 
 # Threshold for considering a memory "relevant enough"
@@ -58,12 +64,14 @@ Respond naturally, as this person would have, grounded ONLY in the memories abov
 RELEVANCE_THRESHOLD = 1.3
 
 
-def generate_response(question: str) -> dict:
+def generate_response(collection_name: str, question: str, chat_history: list = None) -> dict:
     """
     Generate a persona response grounded in retrieved memories.
 
     Args:
+        collection_name: The person's ChromaDB collection name.
         question: The user's question.
+        chat_history: List of previous messages to maintain context.
 
     Returns:
         dict with:
@@ -74,13 +82,13 @@ def generate_response(question: str) -> dict:
     client = _get_client()
 
     # Retrieve relevant memories
-    memories = query_memories(question, n_results=5)
+    memories = query_memories(collection_name, question, n_results=5)
 
     # Filter out low-relevance results
     relevant = [m for m in memories if m["distance"] < RELEVANCE_THRESHOLD]
 
     # Get all available topics for suggestions
-    all_topics = get_all_topics()
+    all_topics = get_all_topics(collection_name)
     topics_str = ", ".join([t["topic"] for t in all_topics[:10]])  # Cap at 10
 
     # Format memories for the prompt
@@ -94,10 +102,22 @@ def generate_response(question: str) -> dict:
         memories_text = "(No directly relevant memories found for this question)"
         primary_topic = "general"
 
+    # Build chat history string
+    history_str = ""
+    if chat_history:
+        # Take last 4 messages to keep context window reasonable and focused
+        recent_history = chat_history[-4:]
+        for msg in recent_history:
+            role_name = "User" if msg.get("is_user") else "You"
+            history_str += f"{role_name}: {msg.get('text')}\n"
+    else:
+        history_str = "(No previous chat history)"
+
     # Build the full prompt
     prompt = PERSONA_PROMPT.format(
         memories=memories_text,
         topics=topics_str if topics_str else "No topics captured yet",
+        history=history_str,
         question=question,
     )
 
@@ -105,11 +125,26 @@ def generate_response(question: str) -> dict:
     print(f"[persona] Using {len(relevant)} relevant memories "
           f"(primary topic: {primary_topic})")
 
-    # Call Gemini
-    response = client.models.generate_content(
-        model="gemini-2.0-flash",
-        contents=prompt,
-    )
+    # Call Gemini with fallback models for high demand (503)
+    models_to_try = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite-001"]
+    response = None
+    
+    for model_name in models_to_try:
+        try:
+            print(f"[persona] Trying model {model_name}...")
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            break
+        except Exception as e:
+            if "503" in str(e) or "UNAVAILABLE" in str(e):
+                print(f"[persona] Model {model_name} unavailable (503). Trying next...")
+                continue
+            raise e
+
+    if not response:
+        raise Exception("All fallback models are currently unavailable due to high demand. Please try again later.")
 
     response_text = response.text.strip()
     print(f"[persona] Response generated ({len(response_text)} chars).")

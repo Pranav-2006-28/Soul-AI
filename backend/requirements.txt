@@ -8,3 +8,7 @@ google-genai
 coqui-tts
 python-multipart
 pydub
+requests
+soundfile
+torch
+torchaudio

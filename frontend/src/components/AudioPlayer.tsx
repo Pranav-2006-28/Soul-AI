@@ -9,9 +9,10 @@ import { useState, useRef, useEffect, useCallback } from "react";
 interface AudioPlayerProps {
   src: string;
   compact?: boolean;
+  autoPlay?: boolean;
 }
 
-export default function AudioPlayer({ src, compact = false }: AudioPlayerProps) {
+export default function AudioPlayer({ src, compact = false, autoPlay = false }: AudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number>(0);
@@ -114,6 +115,12 @@ export default function AudioPlayer({ src, compact = false }: AudioPlayerProps) 
       audio.removeEventListener("ended", handleEnded);
     };
   }, []);
+
+  useEffect(() => {
+    if (autoPlay && audioRef.current) {
+      audioRef.current.play().then(() => setIsPlaying(true)).catch((e) => console.log("Auto-play blocked:", e));
+    }
+  }, [autoPlay]);
 
   const togglePlay = async () => {
     const audio = audioRef.current;

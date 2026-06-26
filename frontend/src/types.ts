@@ -7,10 +7,18 @@ export interface Message {
   id: string;
   role: "user" | "soul";
   text: string;
-  audioUrl?: string;
+  audioUrl?: string | null;
   memoryTopic?: string;
   timestamp: Date;
   isLoading?: boolean;
+  autoPlay?: boolean;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  created_at: string;
+  memory_count: number;
 }
 
 /** A captured memory topic from the backend. */
@@ -19,14 +27,12 @@ export interface MemoryTopic {
   tags: string[];
 }
 
-/** Response from POST /upload */
 export interface UploadResponse {
   message: string;
-  filename: string;
-  person_name: string;
+  person_id: string;
+  name: string;
 }
 
-/** Response from POST /ask */
 export interface AskResponse {
   text: string;
   audio_url: string | null;
@@ -34,17 +40,17 @@ export interface AskResponse {
   relevant_memories: number;
 }
 
-/** Response from GET /status */
 export interface StatusResponse {
-  state: string;
-  memory_count: number;
-  person_name: string;
+  status: string;
   error: string | null;
-  voice_available: boolean;
-  detected_language: string;
 }
 
-/** Response from GET /memories */
+export interface VoiceStatusResponse {
+  engine: "xtts" | "elevenlabs" | "none";
+  voice_available: boolean;
+  voice_sample_ready: boolean;
+}
+
 export interface MemoriesResponse {
   count: number;
   topics: MemoryTopic[];

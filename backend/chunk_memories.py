@@ -5,6 +5,8 @@ One API call takes the full transcript and returns a structured JSON array
 of memories, each with a topic, the original text, and keyword tags.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import time
@@ -64,13 +66,24 @@ def chunk_transcript(transcript: str, max_retries: int = 3) -> list[dict]:
 
     for attempt in range(max_retries):
         try:
-            print(f"[chunk] Sending transcript to Gemini for chunking "
-                  f"(attempt {attempt + 1}/{max_retries})...")
-
-            response = client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt,
-            )
+            models_to_try = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite-001"]
+            response = None
+            for model_name in models_to_try:
+                try:
+                    print(f"[chunk] Trying model {model_name}...")
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                    )
+                    break
+                except Exception as e:
+                    if "503" in str(e) or "UNAVAILABLE" in str(e):
+                        print(f"[chunk] Model {model_name} unavailable (503). Trying next...")
+                        continue
+                    raise e
+            
+            if not response:
+                raise Exception("All fallback models are currently unavailable due to high demand.")
 
             raw_text = response.text.strip()
 

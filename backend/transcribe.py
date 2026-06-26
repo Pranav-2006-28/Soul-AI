@@ -5,6 +5,8 @@ Takes an audio file and returns the full transcript text plus
 individual segments with timestamps (useful for voice sample extraction).
 """
 
+from __future__ import annotations
+
 import os
 from faster_whisper import WhisperModel
 
@@ -24,9 +26,9 @@ def _get_model() -> WhisperModel:
         _model = WhisperModel(
             MODEL_SIZE,
             device="cpu",
-            compute_type="int8",  # Optimized for CPU
+            compute_type="int8",  # CPU fallback due to cuDNN crashes
         )
-        print(f"[transcribe] Model loaded successfully.")
+        print(f"[transcribe] Model loaded successfully (CPU fallback).")
     return _model
 
 
