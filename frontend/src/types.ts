@@ -19,6 +19,7 @@ export interface Person {
   name: string;
   created_at: string;
   memory_count: number;
+  photo_url?: string | null;
 }
 
 /** A captured memory topic from the backend. */

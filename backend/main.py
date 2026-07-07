@@ -6,6 +6,7 @@ import os
 import shutil
 import asyncio
 import glob
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
@@ -42,10 +43,12 @@ _executor = ThreadPoolExecutor(max_workers=2)
 # --- Paths ---
 RAW_AUDIO_DIR = os.path.join(os.path.dirname(__file__), "data", "raw_audio")
 STATIC_DIR    = os.path.join(os.path.dirname(__file__), "static")
+PHOTOS_DIR    = os.path.join(STATIC_DIR, "photos")
 
 # Ensure directories exist
 os.makedirs(RAW_AUDIO_DIR, exist_ok=True)
 os.makedirs(STATIC_DIR,    exist_ok=True)
+os.makedirs(PHOTOS_DIR,    exist_ok=True)
 
 # Track upload statuses in memory
 upload_statuses = {} # Dict[str, dict] -> { "status": "...", "error": "..." }
@@ -162,6 +165,7 @@ async def create_person(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     voice_sample: UploadFile | None = File(None),
+    photo: UploadFile | None = File(None),
     name: str = Form(...),
 ):
     if not file.filename:
@@ -172,7 +176,21 @@ async def create_person(
     if ext not in allowed_extensions:
         raise HTTPException(400, f"Unsupported file type: {ext}")
 
-    person_id = db.create_person(name)
+    photo_url = None
+    if photo and photo.filename:
+        p_ext = os.path.splitext(photo.filename)[1].lower()
+        if p_ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+            photo_filename = f"photo_{uuid.uuid4()}{p_ext}"
+            photo_path = os.path.join(PHOTOS_DIR, photo_filename)
+            try:
+                with open(photo_path, "wb") as f:
+                    p_content = await photo.read()
+                    f.write(p_content)
+                photo_url = f"/static/photos/{photo_filename}"
+            except Exception as e:
+                print(f"[upload] Failed to save photo: {e}")
+
+    person_id = db.create_person(name, photo_url)
     upload_statuses[person_id] = {"status": "uploading", "error": None}
 
     # Save audio

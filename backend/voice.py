@@ -15,12 +15,25 @@ torchcodec backend (restored from backup_v1).
 from __future__ import annotations
 
 import os
+import sys
+import io
 import uuid
 import time
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# ---------------------------------------------------------------------------
+# Windows encoding fix: Force UTF-8 stdout/stderr so TTS library Unicode
+# output doesn't crash with 'charmap' codec errors
+# ---------------------------------------------------------------------------
+if sys.platform == "win32":
+    try:
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+    except Exception:
+        pass  # Already wrapped or not a real tty
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -193,18 +206,20 @@ def extract_voice_sample(audio_path: str, person_id: str, output_name: str = "sp
 
     clean_audio = AudioSegment.empty()
     if not nonsilent_ranges:
-        print("[voice] ⚠️  No speech found — using first 60 s.")
-        clean_audio = audio[:60_000]
+        print("[voice] ⚠️  No speech found — using first 10 s.")
+        clean_audio = audio[:10_000]
     else:
         for start, end in nonsilent_ranges:
-            clean_audio += audio[start:end]
-            if len(clean_audio) > 60_000:
+            # Slightly trim edges of non-silent chunks to avoid breath/noise
+            chunk = audio[start:end]
+            clean_audio += chunk
+            if len(clean_audio) > 12_000:
                 break
         
-        if len(clean_audio) > 60_000:
-            clean_audio = clean_audio[:60_000]
-        elif len(clean_audio) < 10_000:
-            clean_audio = audio[:20_000] # fallback
+        if len(clean_audio) > 12_000:
+            clean_audio = clean_audio[:12_000]
+        elif len(clean_audio) < 3_000:
+            clean_audio = audio[:10_000] # fallback
 
     clean_audio = clean_audio.set_channels(1).set_frame_rate(22_050)
 
@@ -216,30 +231,18 @@ def extract_voice_sample(audio_path: str, person_id: str, output_name: str = "sp
         if os.path.isfile(fpath):
             os.remove(fpath)
 
-    # Split into 15-20s clips
-    clip_length = 20_000
-    first_path = None
-    
-    for i in range(0, len(clean_audio), clip_length):
-        clip = clean_audio[i:i+clip_length]
-        # Ignore tiny trailing clips less than 3s unless it's the only one
-        if len(clip) < 3000 and first_path is not None:
-            continue
-            
-        base_name, ext = os.path.splitext(output_name)
-        out_path = os.path.join(person_dir, f"{base_name}_{i//clip_length}{ext}")
-        clip.export(out_path, format="wav")
-        print(f"[voice] Voice sample part saved: {out_path} ({len(clip)/1000:.1f}s)")
-        
-        if first_path is None:
-            first_path = out_path
+    # For XTTS-v2, a single clean 6-12s clip is much better than multiple clips.
+    # We will just export the clean audio as a single sample.
+    out_path = os.path.join(person_dir, output_name)
+    clean_audio.export(out_path, format="wav")
+    print(f"[voice] Optimal voice sample saved: {out_path} ({len(clean_audio)/1000:.1f}s)")
 
     # Invalidate cached ElevenLabs voice ID so it re-uploads the new sample
     voice_id_file = get_voice_id_file(person_id)
     if os.path.exists(voice_id_file):
         os.remove(voice_id_file)
 
-    return first_path or os.path.join(person_dir, output_name)
+    return out_path
 
 
 def process_dedicated_voice_sample(audio_path: str, person_id: str, output_name: str = "speaker_sample.wav") -> str:
@@ -252,9 +255,9 @@ def process_dedicated_voice_sample(audio_path: str, person_id: str, output_name:
     print(f"[voice] Processing dedicated voice sample: {audio_path}")
     audio = AudioSegment.from_file(audio_path)
 
-    if len(audio) > 15_000:
-        print("[voice] Sample > 15 s — truncating.")
-        audio = audio[:15_000]
+    if len(audio) > 12_000:
+        print("[voice] Sample > 12 s — truncating to optimal length for XTTS-v2.")
+        audio = audio[:12_000]
 
     # Optimise format
     audio = audio.set_channels(1).set_frame_rate(22_050)

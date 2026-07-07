@@ -56,12 +56,14 @@ export async function deletePerson(personId: string): Promise<void> {
 export async function uploadRecording(
   file: File,
   personName: string,
-  voiceSample?: File | null
+  voiceSample?: File | null,
+  photo?: File | null
 ): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("name", personName);
   if (voiceSample) formData.append("voice_sample", voiceSample);
+  if (photo) formData.append("photo", photo);
 
   const res = await fetch(`${API_BASE}/people`, {
     method: "POST",

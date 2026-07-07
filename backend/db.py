@@ -25,7 +25,10 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             voice_sample_path TEXT,
             memory_collection_name TEXT NOT NULL,
-            memory_count INTEGER DEFAULT 0
+            memory_count INTEGER DEFAULT 0,
+            photo_url TEXT,
+            nickname TEXT,
+            relationship TEXT
         )
     ''')
     
@@ -41,12 +44,28 @@ def init_db():
         )
     ''')
     
+    # Handle schema migration for existing databases
+    for col, typedef in [
+        ("photo_url",    "TEXT"),
+        ("nickname",     "TEXT"),
+        ("relationship", "TEXT"),
+    ]:
+        try:
+            c.execute(f"ALTER TABLE people ADD COLUMN {col} {typedef}")
+        except sqlite3.OperationalError:
+            pass  # Column already exists
+        
     conn.commit()
     conn.close()
 
 # --- People Methods ---
 
-def create_person(name: str) -> str:
+def create_person(
+    name: str,
+    photo_url: Optional[str] = None,
+    nickname: Optional[str] = None,
+    relationship: Optional[str] = None,
+) -> str:
     """Create a new person and return their ID."""
     person_id = str(uuid.uuid4())
     memory_collection = f"memories_{person_id}"
@@ -54,8 +73,9 @@ def create_person(name: str) -> str:
     conn = get_connection()
     c = conn.cursor()
     c.execute(
-        "INSERT INTO people (id, name, memory_collection_name) VALUES (?, ?, ?)",
-        (person_id, name, memory_collection)
+        "INSERT INTO people (id, name, memory_collection_name, photo_url, nickname, relationship) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (person_id, name, memory_collection, photo_url, nickname, relationship)
     )
     conn.commit()
     conn.close()

@@ -16,7 +16,9 @@ venv/
 backend/data/raw_audio/*
 backend/data/voice_samples/*
 backend/data/memory_db/*
+backend/data/*.db
 backend/static/*.wav
+backend/static/photos/*
 !backend/data/raw_audio/.gitkeep
 !backend/data/voice_samples/.gitkeep
 !backend/data/memory_db/.gitkeep

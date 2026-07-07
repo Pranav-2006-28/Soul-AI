@@ -1,254 +1,267 @@
 /**
- * ChatWindow.tsx — Main chat interface for talking to the digital soul.
+ * ChatWindow.tsx — Premium Voice + Text Soul Chat Interface.
+ *
+ * Features:
+ * - Loads full previous chat history on open (no more blank screen)
+ * - Text input + voice button side by side in the footer
+ * - Auto-play audio on new soul responses (ref-tracked, no double-play)
+ * - High-quality MediaRecorder settings for clearer voice
+ * - Animated avatar that reacts to speaking / recording
+ * - Glassmorphism message bubbles with smooth slide-in animations
  */
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import MessageBubble from "./MessageBubble";
-import { askQuestion, askQuestionVoice, getMemories, getChatHistory, getStatus } from "../api/client";
-import type { Message, MemoryTopic } from "../types";
+import {
+  askQuestionVoice,
+  askQuestion,
+  getMemories,
+  getChatHistory,
+  getAudioUrl,
+} from "../api/client";
+import type { Message } from "../types";
+import AudioPlayer from "./AudioPlayer";
 
 interface ChatWindowProps {
   personId: string;
   personName: string;
+  personPhotoUrl?: string | null;
   onBack: () => void;
 }
 
 export default function ChatWindow({
   personId,
   personName,
+  personPhotoUrl,
   onBack,
 }: ChatWindowProps) {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(true); // Loading history initially
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [memoryTopics, setMemoryTopics] = useState<MemoryTopic[]>([]);
+  const [messages, setMessages]     = useState<Message[]>([]);
+  const [isLoading, setIsLoading]   = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [memoryCount, setMemoryCount] = useState(0);
-
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef       = useRef<HTMLInputElement>(null);
-  const sendingRef = useRef(false);
-
-  // Recording state
   const [isRecording, setIsRecording] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<BlobPart[]>([]);
+  const [isPlaying, setIsPlaying]   = useState(false);
+  const [textInput, setTextInput]   = useState("");
 
-  // Load chat history and topics on mount
-  useEffect(() => {
-    const init = async () => {
-      try {
-        setIsLoading(true);
-        // Fetch status to get memory count
-        const status = await getStatus(personId);
-        setMemoryCount(status.status === "ready" ? 0 : 0); // Actually status doesn't return memory count anymore in our db model, wait we didn't include it in StatusResponse... Let's just use memory count from memory topics length or just not show it if not available.
-        
-        // Fetch topics
-        const data = await getMemories(personId);
-        setMemoryTopics(data.topics);
-        setMemoryCount(data.count);
-        
-        // Fetch chat history
-        const historyData = await getChatHistory(personId);
-        
-        if (historyData.messages && historyData.messages.length > 0) {
-          const loadedMessages: Message[] = historyData.messages.map((m: any) => ({
-            id: m.id,
-            role: m.is_user ? "user" : "soul",
-            text: m.text,
-            audioUrl: m.audio_url,
-            timestamp: new Date(m.created_at),
-          }));
-          setMessages(loadedMessages);
-        } else {
-          // Welcome message if no history
-          const welcomeMsg: Message = {
-            id: "welcome",
-            role: "soul",
-            text: `Hello, dear! I'm so glad you're here. I have memories from our conversation that I'd love to share with you. What would you like to know?`,
-            timestamp: new Date(),
-          };
-          setMessages([welcomeMsg]);
-        }
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    init();
-  }, [personId]);
+  const sendingRef        = useRef(false);
+  const mediaRecorderRef  = useRef<MediaRecorder | null>(null);
+  const audioChunksRef    = useRef<BlobPart[]>([]);
+  const audioRef          = useRef<HTMLAudioElement>(null);
+  const playedIdsRef      = useRef<Set<string>>(new Set());
+  const messagesEndRef    = useRef<HTMLDivElement>(null);
+  const textareaRef       = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-scroll to bottom
+  // Scroll to bottom whenever messages change
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Focus input on mount
+  // ── Load chat history + memories on mount ─────────────────────────
   useEffect(() => {
-    if (!isLoading) inputRef.current?.focus();
-  }, [isLoading]);
+    const init = async () => {
+      setIsHistoryLoading(true);
+      try {
+        // Parallel fetch: memories count + full chat history
+        const [memoriesData, historyData] = await Promise.all([
+          getMemories(personId),
+          getChatHistory(personId),
+        ]);
 
-  const sendMessage = useCallback(async () => {
-    const question = input.trim();
-    if (!question || isLoading || sendingRef.current) return;
+        setMemoryCount(memoriesData.count);
 
-    sendingRef.current = true;
+        const historyMsgs: Message[] = (historyData.messages ?? []).map(
+          (m: { id: string; is_user: boolean; text: string; audio_url?: string | null; created_at: string }) => ({
+            id: m.id,
+            role: m.is_user ? ("user" as const) : ("soul" as const),
+            text: m.text,
+            audioUrl: m.audio_url ?? undefined,
+            timestamp: new Date(m.created_at),
+          })
+        );
 
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      text: question,
-      timestamp: new Date(),
+        if (historyMsgs.length > 0) {
+          setMessages(historyMsgs);
+        } else {
+          // Fresh conversation — show welcome
+          setMessages([
+            {
+              id: "welcome",
+              role: "soul",
+              text: `Hello! I'm ${personName}. I'm here and listening — speak or type anything you'd like to ask me.`,
+              timestamp: new Date(),
+            },
+          ]);
+        }
+      } catch {
+        setMessages([
+          {
+            id: "welcome",
+            role: "soul",
+            text: `Hello! I'm ${personName}. Ask me anything.`,
+            timestamp: new Date(),
+          },
+        ]);
+      } finally {
+        setIsHistoryLoading(false);
+      }
     };
+    init();
+  }, [personId, personName]);
 
-    const loadingMsg: Message = {
-      id: `loading-${Date.now()}`,
-      role: "soul",
-      text: "",
-      timestamp: new Date(),
-      isLoading: true,
-    };
+  // ── Auto-play audio for new soul messages ─────────────────────────
+  useEffect(() => {
+    const lastMsg = messages[messages.length - 1];
+    if (
+      lastMsg?.role === "soul" &&
+      lastMsg.audioUrl &&
+      lastMsg.autoPlay &&
+      !playedIdsRef.current.has(lastMsg.id)
+    ) {
+      playedIdsRef.current.add(lastMsg.id);
+      if (audioRef.current) {
+        audioRef.current.src = getAudioUrl(lastMsg.audioUrl);
+        audioRef.current.load();
+        audioRef.current
+          .play()
+          .then(() => setIsPlaying(true))
+          .catch((e) => console.warn("Auto-play blocked:", e));
+      }
+    }
+  }, [messages]);
 
-    setMessages((prev) => [...prev, userMsg, loadingMsg]);
-    setInput("");
+  // ── Shared: add user + loading bubbles ────────────────────────────
+  const beginSend = (userText: string): { userMsgId: string; loadingMsgId: string } => {
+    const userMsgId    = `user-${Date.now()}`;
+    const loadingMsgId = `loading-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: userMsgId, role: "user", text: userText, timestamp: new Date() },
+      { id: loadingMsgId, role: "soul", text: "", timestamp: new Date(), isLoading: true },
+    ]);
     setIsLoading(true);
+    return { userMsgId, loadingMsgId };
+  };
 
-    try {
-      const response = await askQuestion(personId, question);
-
-      const soulMsg: Message = {
-        id: `soul-${Date.now()}`,
+  const finishSend = (
+    userMsgId: string,
+    finalUserText: string,
+    soulText: string,
+    audioUrl?: string,
+    memoryTopic?: string
+  ) => {
+    const soulMsgId = `soul-${Date.now()}`;
+    setMessages((prev) => {
+      const withoutLoading = prev.filter((m) => !m.isLoading);
+      return withoutLoading.map((m) =>
+        m.id === userMsgId ? { ...m, text: finalUserText } : m
+      ).concat({
+        id: soulMsgId,
         role: "soul",
-        text: response.text,
-        audioUrl: response.audio_url ?? undefined,
-        memoryTopic: response.memory_topic,
+        text: soulText,
+        audioUrl,
+        memoryTopic,
         timestamp: new Date(),
         autoPlay: true,
-      };
-
-      setMessages((prev) => {
-        const withoutLoading = prev.filter((m) => !m.isLoading);
-        return [...withoutLoading, soulMsg];
       });
+    });
+  };
 
-    } catch (err) {
-      const errorMsg: Message = {
-        id: `error-${Date.now()}`,
-        role: "soul",
-        text: `I'm sorry, I couldn't process that right now. ${
-          err instanceof Error ? err.message : "Please try again."
-        }`,
-        timestamp: new Date(),
-      };
+  const handleError = () => {
+    setMessages((prev) => {
+      const withoutLoading = prev.filter((m) => !m.isLoading);
+      return [
+        ...withoutLoading,
+        {
+          id: `error-${Date.now()}`,
+          role: "soul" as const,
+          text: "I'm sorry, something went wrong. Please try again.",
+          timestamp: new Date(),
+        },
+      ];
+    });
+  };
 
-      setMessages((prev) => {
-        const withoutLoading = prev.filter((m) => !m.isLoading);
-        return [...withoutLoading, errorMsg];
-      });
+  // ── Send text message ─────────────────────────────────────────────
+  const sendTextMessage = useCallback(async () => {
+    const text = textInput.trim();
+    if (!text || isLoading || sendingRef.current) return;
+    sendingRef.current = true;
+    setTextInput("");
+
+    const { userMsgId } = beginSend(text);
+
+    try {
+      const response = await askQuestion(personId, text);
+      finishSend(userMsgId, text, response.text, response.audio_url ?? undefined, response.memory_topic);
+    } catch {
+      handleError();
     } finally {
       setIsLoading(false);
       sendingRef.current = false;
-      inputRef.current?.focus();
     }
-  }, [input, isLoading, personId]);
+  }, [textInput, isLoading, personId]);
 
+  // ── Send voice message ────────────────────────────────────────────
   const sendVoiceMessage = async (file: File) => {
     if (isLoading || sendingRef.current) return;
     sendingRef.current = true;
 
-    const userMsgId = `user-${Date.now()}`;
-    const userMsg: Message = {
-      id: userMsgId,
-      role: "user",
-      text: "🎤 [Audio message]",
-      timestamp: new Date(),
-    };
-
-    const loadingMsg: Message = {
-      id: `loading-${Date.now()}`,
-      role: "soul",
-      text: "",
-      timestamp: new Date(),
-      isLoading: true,
-    };
-
-    setMessages((prev) => [...prev, userMsg, loadingMsg]);
-    setIsLoading(true);
+    const { userMsgId } = beginSend("🎤 Transcribing…");
 
     try {
       const response = await askQuestionVoice(personId, file);
-
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === userMsgId
-            ? { ...m, text: response.transcribed_question || "🎤 [Audio message]" }
-            : m
-        )
+      finishSend(
+        userMsgId,
+        response.transcribed_question || "🎤 Voice message",
+        response.text,
+        response.audio_url ?? undefined,
+        response.memory_topic
       );
-
-      const soulMsg: Message = {
-        id: `soul-${Date.now()}`,
-        role: "soul",
-        text: response.text,
-        audioUrl: response.audio_url ?? undefined,
-        memoryTopic: response.memory_topic,
-        timestamp: new Date(),
-        autoPlay: true,
-      };
-
-      setMessages((prev) => {
-        const withoutLoading = prev.filter((m) => !m.isLoading);
-        return [...withoutLoading, soulMsg];
-      });
-
-    } catch (err) {
-      const errorMsg: Message = {
-        id: `error-${Date.now()}`,
-        role: "soul",
-        text: `I'm sorry, I couldn't process that right now. ${err instanceof Error ? err.message : "Please try again."}`,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => {
-        const withoutLoading = prev.filter((m) => !m.isLoading);
-        return [...withoutLoading, errorMsg];
-      });
+    } catch {
+      handleError();
     } finally {
       setIsLoading(false);
       sendingRef.current = false;
-      inputRef.current?.focus();
     }
   };
 
+  // ── Recording ─────────────────────────────────────────────────────
   const startRecording = async () => {
+    if (isLoading) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: 44100, channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+
+      // Pick best supported MIME type for quality
+      const mimeType = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 128000 } : {});
       mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
+      audioChunksRef.current   = [];
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
       recorder.onstop = async () => {
-        const mimeType = recorder.mimeType || "audio/webm";
-        const ext = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-
-        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        const file = new File([audioBlob], `question.${ext}`, { type: mimeType });
-        
-        stream.getTracks().forEach((track) => track.stop());
-        
-        if (audioBlob.size < 1000) return;
-
+        const type = recorder.mimeType || "audio/webm";
+        const ext  = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(audioChunksRef.current, { type });
+        const file = new File([blob], `question.${ext}`, { type });
+        stream.getTracks().forEach((t) => t.stop());
+        if (blob.size < 1000) return;
         await sendVoiceMessage(file);
       };
 
-      recorder.start();
+      recorder.start(100); // collect in 100ms chunks for smoother data
       setIsRecording(true);
-    } catch (err) {
-      alert("Failed to access microphone.");
+    } catch {
+      alert("Microphone access denied. Please allow microphone permissions.");
     }
   };
 
@@ -259,102 +272,234 @@ export default function ChatWindow({
     }
   };
 
-  const toggleRecording = () => {
-    if (isRecording) {
-      stopRecording();
-    } else {
-      startRecording();
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  // ── Textarea auto-resize + Enter to send ─────────────────────────
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      sendMessage();
+      sendTextMessage();
     }
   };
 
-  const handleTopicClick = (topic: string) => {
-    setInput(`Tell me about ${topic.toLowerCase()}`);
-    inputRef.current?.focus();
-    setSidebarOpen(false);
+  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setTextInput(e.target.value);
+    // Auto-resize
+    const ta = e.target;
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
   };
 
+  const resolvePhotoUrl = (url?: string | null) => {
+    if (!url) return null;
+    if (url.startsWith("blob:") || url.startsWith("http")) return url;
+    return getAudioUrl(url);
+  };
+
+  const currentPhoto = resolvePhotoUrl(personPhotoUrl);
+  const initials     = personName.charAt(0).toUpperCase();
+
+  const formatTime = (date: Date) =>
+    date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  // ── Render ────────────────────────────────────────────────────────
   return (
-    <div className="h-screen flex flex-col relative">
-      <header className="flex-shrink-0 glass-elevated px-4 py-3 flex items-center gap-3 z-10" style={{ borderBottom: "1px solid var(--color-soul-border)" }}>
-        <button onClick={onBack} className="p-2 rounded-xl text-xs hover:bg-white/10 transition-colors">
-          ← Gallery
+    <div className="chat-root">
+      <div className="chat-ambient" />
+
+      {/* ── Header ── */}
+      <header className="chat-header">
+        <button onClick={onBack} className="chat-back-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 12H5M12 5l-7 7 7 7" />
+          </svg>
+          Back
         </button>
-        <div className="w-10 h-10 rounded-full flex items-center justify-center text-base font-bold flex-shrink-0" style={{ background: "linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(139, 92, 246, 0.2))", border: "1.5px solid rgba(245, 158, 11, 0.35)", color: "var(--color-soul-amber-light)", fontFamily: "var(--font-family-heading)" }}>
-          {personName.charAt(0).toUpperCase()}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-semibold truncate" style={{ fontFamily: "var(--font-family-heading)", color: "var(--color-soul-text)" }}>{personName}</h1>
-            <span className="flex-shrink-0 px-2 py-0.5 rounded-full text-xs font-medium" style={{ background: "rgba(139, 92, 246, 0.12)", border: "1px solid rgba(139, 92, 246, 0.25)", color: "#a78bfa" }}>AI Reconstruction</span>
+
+        <div className="chat-header-person">
+          <div className={`chat-header-avatar ${isPlaying ? "avatar-glow-purple" : isRecording ? "avatar-glow-red" : ""}`}>
+            {currentPhoto
+              ? <img src={currentPhoto} alt={personName} className="avatar-img" />
+              : <span>{initials}</span>}
           </div>
-          <p className="text-xs truncate" style={{ color: "var(--color-soul-text-muted)" }}>{memoryCount} memories preserved</p>
+          <div>
+            <div className="chat-header-name">{personName}</div>
+            <div className="chat-header-sub">
+              {isPlaying ? "Speaking…" : isRecording ? "Listening…" : isHistoryLoading ? "Loading…" : `${memoryCount} memories`}
+            </div>
+          </div>
         </div>
-        <div className="flex gap-2">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="flex-shrink-0 p-2 rounded-xl transition-colors cursor-pointer" style={{ background: sidebarOpen ? "rgba(245, 158, 11, 0.12)" : "rgba(148, 163, 184, 0.08)", border: `1px solid ${sidebarOpen ? "rgba(245, 158, 11, 0.25)" : "var(--color-soul-border)"}` }} title="View captured memories">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-              <path d="M3 4.5H15M3 9H10.5M3 13.5H13.5" stroke={sidebarOpen ? "var(--color-soul-amber)" : "var(--color-soul-text-secondary)"} strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+
+        <div style={{ width: 80 }} />
       </header>
 
-      <div className="flex-1 flex overflow-hidden">
-        <div className="flex-1 overflow-y-auto px-4 py-4">
-          <div className="max-w-2xl mx-auto space-y-4">
-            {messages.map((msg) => (
-              <MessageBubble key={msg.id} message={msg} personName={personName} />
-            ))}
+      {/* ── Messages ── */}
+      <div className="chat-body">
+        {isHistoryLoading ? (
+          <div className="chat-history-loading">
+            <div className="chat-history-spinner">
+              <div className="spinner" style={{ width: 28, height: 28, borderWidth: 3 }} />
+            </div>
+            <p className="chat-history-text">Loading conversation…</p>
+          </div>
+        ) : (
+          <div className="chat-messages">
+            {messages.map((msg, i) => {
+              const isUser       = msg.role === "user";
+              const isLoadingMsg = msg.isLoading;
+              return (
+                <div
+                  key={msg.id}
+                  className={`msg-row ${isUser ? "msg-row-user" : "msg-row-soul"}`}
+                  style={{ animationDelay: `${Math.min(i * 0.03, 0.3)}s` }}
+                >
+                  {/* Soul avatar */}
+                  {!isUser && (
+                    <div className="msg-avatar">
+                      {currentPhoto
+                        ? <img src={currentPhoto} alt={personName} className="avatar-img" />
+                        : <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#fbbf24" }}>{initials}</span>}
+                    </div>
+                  )}
+
+                  <div className={`msg-content ${isUser ? "msg-content-user" : "msg-content-soul"}`}>
+                    {isLoadingMsg ? (
+                      <div className="msg-bubble soul-bubble">
+                        <div className="typing-indicator">
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                          <span className="typing-dot" />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className={`msg-bubble ${isUser ? "user-bubble" : "soul-bubble"}`}>
+                          <p className="msg-text">{msg.text}</p>
+
+                          {!isUser && msg.audioUrl && (
+                            <div className="msg-audio-wrap">
+                              <AudioPlayer src={getAudioUrl(msg.audioUrl)} compact autoPlay={false} />
+                            </div>
+                          )}
+
+                          {!isUser && msg.memoryTopic && msg.memoryTopic !== "general" && msg.memoryTopic !== "None" && (
+                            <div className="msg-memory-tag">
+                              <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                                <path d="M6 1L7.5 4.5L11 5.2L8.5 7.5L9.1 11L6 9.3L2.9 11L3.5 7.5L1 5.2L4.5 4.5L6 1Z" fill="rgba(139,92,246,0.7)" />
+                              </svg>
+                              <span>Memory: {msg.memoryTopic}</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className={`msg-time ${isUser ? "msg-time-right" : "msg-time-left"}`}>
+                          {formatTime(msg.timestamp)}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* User avatar */}
+                  {isUser && (
+                    <div className="msg-avatar user-avatar">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             <div ref={messagesEndRef} />
           </div>
-        </div>
-
-        {sidebarOpen && (
-          <aside className="w-72 flex-shrink-0 overflow-y-auto glass-elevated animate-slide-down" style={{ borderLeft: "1px solid var(--color-soul-border)" }}>
-            <div className="p-4">
-              <h2 className="text-sm font-semibold mb-3 flex items-center gap-2" style={{ fontFamily: "var(--font-family-heading)", color: "var(--color-soul-text)" }}>
-                <span>✨</span>Captured Memories
-              </h2>
-              {memoryTopics.length === 0 ? (
-                <p className="text-xs" style={{ color: "var(--color-soul-text-muted)" }}>No memories yet...</p>
-              ) : (
-                <div className="space-y-2">
-                  {memoryTopics.map((topic, i) => (
-                    <button key={i} onClick={() => handleTopicClick(topic.topic)} className="w-full text-left px-3 py-2.5 rounded-xl transition-all duration-200 group cursor-pointer" style={{ background: "rgba(15, 23, 42, 0.4)", border: "1px solid var(--color-soul-border)" }}>
-                      <p className="text-sm font-medium mb-1" style={{ color: "var(--color-soul-text)" }}>{topic.topic}</p>
-                      {topic.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {topic.tags.map((tag, j) => (
-                            <span key={j} className="text-xs px-1.5 py-0.5 rounded" style={{ background: "rgba(139, 92, 246, 0.1)", color: "var(--color-soul-text-muted)" }}>{tag}</span>
-                          ))}
-                        </div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </aside>
         )}
       </div>
 
-      <div className="flex-shrink-0 px-4 py-3" style={{ background: "rgba(15, 23, 42, 0.8)", backdropFilter: "blur(20px)", borderTop: "1px solid var(--color-soul-border)" }}>
-        <div className="max-w-2xl mx-auto flex gap-3">
-          <input ref={inputRef} type="text" placeholder={`Ask ${personName} something...`} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} disabled={isLoading} className="flex-1 px-4 py-3 rounded-xl text-sm focus-ring transition-colors" style={{ background: "rgba(30, 41, 59, 0.6)", border: "1px solid var(--color-soul-border)", color: "var(--color-soul-text)", outline: "none" }} />
-          <button onClick={toggleRecording} disabled={isLoading} className={`flex-shrink-0 px-4 py-3 rounded-xl transition-all duration-200 cursor-pointer ${isRecording ? 'animate-pulse' : ''}`} style={{ background: isRecording ? "rgba(239, 68, 68, 0.2)" : "rgba(100, 116, 139, 0.12)", border: `1px solid ${isRecording ? "rgba(239, 68, 68, 0.5)" : "transparent"}`, color: isRecording ? "#fca5a5" : "var(--color-soul-text-muted)" }} title={isRecording ? "Click to stop and send" : "Click to record"}>
-            {isRecording ? "🔴" : "🎙️"}
-          </button>
-          <button onClick={sendMessage} disabled={!input.trim() || isLoading} className="flex-shrink-0 px-5 py-3 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer disabled:cursor-not-allowed" style={{ background: input.trim() && !isLoading ? "linear-gradient(135deg, var(--color-soul-amber), #d97706)" : "rgba(100, 116, 139, 0.12)", color: input.trim() && !isLoading ? "#0f172a" : "var(--color-soul-text-muted)", border: "none", opacity: input.trim() && !isLoading ? 1 : 0.5 }}>
-            {isLoading ? "..." : "Send"}
+      {/* ── Footer: Text input + Mic button ── */}
+      <footer className="chat-footer">
+        {/* Status pills */}
+        {isRecording && (
+          <div className="chat-status-bar">
+            <div className="recording-pill">
+              <span className="rec-dot" />
+              Recording… release mic to send
+            </div>
+          </div>
+        )}
+        {isLoading && !isRecording && (
+          <div className="chat-status-bar">
+            <div className="processing-pill">
+              <div className="spinner" />
+              Thinking…
+            </div>
+          </div>
+        )}
+
+        <div className="chat-input-row">
+          {/* Text input */}
+          <div className="chat-textarea-wrap">
+            <textarea
+              ref={textareaRef}
+              className="chat-textarea"
+              placeholder="Type a message… (Enter to send)"
+              value={textInput}
+              onChange={handleTextChange}
+              onKeyDown={handleTextKeyDown}
+              disabled={isLoading || isRecording}
+              rows={1}
+            />
+            {/* Send text button (only when text is present) */}
+            {textInput.trim() && (
+              <button
+                className="chat-send-btn"
+                onClick={sendTextMessage}
+                disabled={isLoading}
+                title="Send message"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13" />
+                  <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                </svg>
+              </button>
+            )}
+          </div>
+
+          {/* Mic button */}
+          <button
+            onMouseDown={startRecording}
+            onMouseUp={stopRecording}
+            onTouchStart={(e) => { e.preventDefault(); startRecording(); }}
+            onTouchEnd={(e) => { e.preventDefault(); stopRecording(); }}
+            disabled={isLoading && !isRecording}
+            className={`mic-btn ${isRecording ? "mic-btn-active" : ""}`}
+            title="Hold to speak"
+          >
+            {isRecording && (
+              <>
+                <span className="mic-ring mic-ring-1" />
+                <span className="mic-ring mic-ring-2" />
+              </>
+            )}
+            <svg className="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {isRecording
+                ? <rect x="6" y="6" width="12" height="12" rx="2" ry="2" fill="currentColor" stroke="none" />
+                : <>
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </>
+              }
+            </svg>
           </button>
         </div>
-      </div>
+      </footer>
+
+      {/* Hidden audio element for auto-play */}
+      <audio
+        ref={audioRef}
+        onPlay={() => setIsPlaying(true)}
+        onEnded={() => setIsPlaying(false)}
+        onPause={() => setIsPlaying(false)}
+        crossOrigin="anonymous"
+      />
     </div>
   );
 }

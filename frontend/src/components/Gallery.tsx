@@ -1,9 +1,13 @@
+/**
+ * Gallery.tsx — Premium soul selection gallery.
+ */
+
 import { useState, useEffect } from "react";
-import { getPeople, deletePerson } from "../api/client";
+import { getPeople, deletePerson, getAudioUrl } from "../api/client";
 import type { Person } from "../types";
 
 interface GalleryProps {
-  onSelectPerson: (personId: string, personName: string) => void;
+  onSelectPerson: (personId: string, personName: string, photoUrl?: string | null) => void;
   onAddNew: () => void;
 }
 
@@ -23,7 +27,11 @@ export default function Gallery({ onSelectPerson, onAddNew }: GalleryProps) {
       setPeople(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load people");
+      const msg = err instanceof Error ? err.message : "Failed to load";
+      const isNetwork = msg.toLowerCase().includes("fetch") || msg.toLowerCase().includes("network");
+      setError(isNetwork
+        ? "Backend server is offline. Please start the backend on port 8000."
+        : msg);
     } finally {
       setIsLoading(false);
     }
@@ -31,72 +39,108 @@ export default function Gallery({ onSelectPerson, onAddNew }: GalleryProps) {
 
   const handleDelete = async (e: React.MouseEvent, personId: string) => {
     e.stopPropagation();
-    if (confirm("Are you sure you want to delete this person? This cannot be undone.")) {
+    if (confirm("Delete this soul? This cannot be undone.")) {
       try {
         await deletePerson(personId);
         setPeople(people.filter((p) => p.id !== personId));
-      } catch (err) {
-        alert("Failed to delete person");
+      } catch {
+        alert("Failed to delete person.");
       }
     }
   };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6" style={{ background: "radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.15), transparent 60%)" }}>
-        <div className="animate-pulse-glow">Loading...</div>
+      <div className="gallery-root" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem" }}>
+          <div className="spinner" style={{ width: 32, height: 32, borderWidth: 3 }} />
+          <p style={{ color: "var(--soul-text-2)", fontSize: "0.875rem" }}>Loading souls…</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen p-8 relative overflow-hidden" style={{ background: "radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.15), transparent 60%)" }}>
-      <div className="max-w-6xl mx-auto z-10 relative">
-        <header className="mb-12 text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 animate-float" style={{ background: "linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(139, 92, 246, 0.15))", boxShadow: "0 0 30px rgba(139, 92, 246, 0.2)", border: "1px solid rgba(255, 255, 255, 0.1)" }}>
-            <span className="text-3xl">✨</span>
+    <div className="gallery-root">
+      <div className="gallery-inner">
+        <header className="gallery-header">
+          <div className="gallery-logo animate-float">
+            <span style={{ fontSize: "2rem" }}>✨</span>
           </div>
-          <h1 className="text-4xl font-bold mb-2 text-gradient tracking-tight" style={{ fontFamily: "var(--font-family-heading)" }}>Digital Soul Gallery</h1>
-          <p className="text-sm" style={{ color: "var(--color-soul-text-secondary)" }}>Choose a preserved soul or add a new one.</p>
+          <h1 className="gallery-title">Digital Soul</h1>
+          <p className="gallery-subtitle">Choose a preserved soul to speak with, or add a new one.</p>
         </header>
 
-        {error && <div className="text-red-400 mb-4 text-center">{error}</div>}
+        {error && (
+          <div style={{
+            background: "rgba(239,68,68,0.1)",
+            border: "1px solid rgba(239,68,68,0.25)",
+            borderRadius: "0.75rem",
+            padding: "0.75rem 1rem",
+            color: "#fca5a5",
+            fontSize: "0.875rem",
+            marginBottom: "1.5rem",
+            textAlign: "center",
+          }}>
+            {error}
+          </div>
+        )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {people.map((person) => (
+        <div className="gallery-grid">
+          {people.map((person, i) => (
             <div
               key={person.id}
-              onClick={() => onSelectPerson(person.id, person.name)}
-              className="glass rounded-3xl p-6 relative overflow-hidden group cursor-pointer animate-scale-in transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_10px_30px_rgba(139,92,246,0.3)]"
-              style={{ border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(15, 23, 42, 0.55)", backdropFilter: "blur(24px)" }}
+              onClick={() => onSelectPerson(person.id, person.name, person.photo_url)}
+              className="gallery-card"
+              style={{ animationDelay: `${i * 0.06}s` }}
             >
               <button
                 onClick={(e) => handleDelete(e, person.id)}
-                className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity p-2 bg-red-500/20 hover:bg-red-500/40 rounded-full text-red-200"
-                title="Delete Person"
+                className="gallery-delete-btn"
+                title="Delete"
               >
                 ✕
               </button>
-              <div className="w-16 h-16 rounded-full mx-auto mb-4 flex items-center justify-center text-xl font-bold" style={{ background: "linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(139, 92, 246, 0.2))", border: "1.5px solid rgba(245, 158, 11, 0.35)", color: "var(--color-soul-amber-light)" }}>
-                {person.name.charAt(0).toUpperCase()}
+
+              <div className="gallery-card-avatar">
+                {person.photo_url ? (
+                  <img
+                    src={getAudioUrl(person.photo_url)}
+                    alt={person.name}
+                    className="avatar-img"
+                  />
+                ) : (
+                  person.name.charAt(0).toUpperCase()
+                )}
               </div>
-              <h3 className="text-lg font-semibold text-center mb-1 truncate text-white">{person.name}</h3>
-              <p className="text-xs text-center mb-4" style={{ color: "var(--color-soul-text-muted)" }}>
-                {person.memory_count} memories
-              </p>
+
+              <div className="gallery-card-name">{person.name}</div>
+              <div className="gallery-card-meta">{person.memory_count} memories preserved</div>
+
+              <div style={{
+                width: "100%",
+                padding: "0.5rem 0.75rem",
+                background: "rgba(139,92,246,0.1)",
+                border: "1px solid rgba(139,92,246,0.2)",
+                borderRadius: "0.5rem",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                color: "rgba(139,92,246,0.9)",
+                textAlign: "center",
+                letterSpacing: "0.02em",
+              }}>
+                Speak with soul →
+              </div>
             </div>
           ))}
 
           {/* Add New Card */}
-          <div
-            onClick={onAddNew}
-            className="glass rounded-3xl p-6 relative overflow-hidden group cursor-pointer animate-scale-in flex flex-col items-center justify-center min-h-[220px] transition-all duration-300 hover:-translate-y-1 hover:bg-white/5"
-            style={{ border: "2px dashed rgba(255, 255, 255, 0.2)", background: "rgba(15, 23, 42, 0.3)", backdropFilter: "blur(24px)" }}
-          >
-            <div className="w-16 h-16 rounded-full mb-4 flex items-center justify-center text-3xl font-light text-white/50 group-hover:text-white transition-colors" style={{ background: "rgba(255, 255, 255, 0.05)" }}>
-              +
-            </div>
-            <h3 className="text-lg font-semibold text-white/70 group-hover:text-white transition-colors">Add new person</h3>
+          <div className="gallery-add-card" onClick={onAddNew}>
+            <div className="gallery-add-icon">+</div>
+            <div className="gallery-add-label">Add new person</div>
+            <p style={{ fontSize: "0.7rem", color: "var(--soul-text-3)", marginTop: "0.375rem", textAlign: "center" }}>
+              Upload recordings & voice sample
+            </p>
           </div>
         </div>
       </div>
