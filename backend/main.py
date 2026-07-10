@@ -167,6 +167,8 @@ async def create_person(
     voice_sample: UploadFile | None = File(None),
     photo: UploadFile | None = File(None),
     name: str = Form(...),
+    nickname: str | None = Form(None),
+    relationship: str | None = Form(None),
 ):
     if not file.filename:
         raise HTTPException(400, "No file provided")
@@ -190,7 +192,7 @@ async def create_person(
             except Exception as e:
                 print(f"[upload] Failed to save photo: {e}")
 
-    person_id = db.create_person(name, photo_url)
+    person_id = db.create_person(name, photo_url, nickname, relationship)
     upload_statuses[person_id] = {"status": "uploading", "error": None}
 
     # Save audio
@@ -270,7 +272,13 @@ async def ask_question(person_id: str, body: dict):
     messages = db.get_messages(person_id)
     
     try:
-        result = generate_response(person["memory_collection_name"], question, chat_history=messages[:-1])
+        result = generate_response(
+            person["memory_collection_name"], 
+            question, 
+            chat_history=messages[:-1],
+            nickname=person.get("nickname"),
+            relationship=person.get("relationship")
+        )
         
         audio_filename = None
         try:
@@ -325,13 +333,19 @@ async def ask_question_voice(person_id: str, file: UploadFile = File(...)):
                 "relevant_memories": 0,
             }
             
-        # Log User Voice Message text
-        db.add_message(person_id, True, question_text)
+        # Log User Voice Message text with [VOICE] marker so frontend hides the messy transcript
+        db.add_message(person_id, True, f"[VOICE] {question_text}")
 
         # Fetch recent chat history
         messages = db.get_messages(person_id)
         
-        result = generate_response(person["memory_collection_name"], question_text, chat_history=messages[:-1])
+        result = generate_response(
+            person["memory_collection_name"], 
+            question_text, 
+            chat_history=messages[:-1],
+            nickname=person.get("nickname"),
+            relationship=person.get("relationship")
+        )
 
         audio_filename = None
         try:
@@ -344,7 +358,7 @@ async def ask_question_voice(person_id: str, file: UploadFile = File(...)):
         db.add_message(person_id, False, result["text"], audio_url)
 
         return {
-            "transcribed_question": question_text,
+            "transcribed_question": f"[VOICE] {question_text}",
             "text": result["text"],
             "audio_url": audio_url,
             "memory_topic": result["memory_topic"],

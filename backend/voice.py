@@ -278,6 +278,34 @@ def process_dedicated_voice_sample(audio_path: str, person_id: str, output_name:
 # ---------------------------------------------------------------------------
 # XTTS-v2 synthesis
 # ---------------------------------------------------------------------------
+import re
+
+def _clean_text_for_xtts(text: str) -> str:
+    """
+    Strip out punctuation that causes XTTS-v2 to hallucinate, stutter, 
+    or switch to foreign languages (like Chinese).
+    """
+    # Replace exclamation, question marks, and Hindi Danda with periods for calmer prosody
+    cleaned = text.replace("!", ".").replace("?", ".").replace("।", ".").replace("॥", ".")
+    
+    # Remove markdown artifacts and disruptive characters
+    cleaned = re.sub(r'[*_~\[\]()]', '', cleaned)
+    
+    # Replace newlines with spaces
+    cleaned = cleaned.replace("\n", " ").strip()
+    
+    # Lowercase text
+    cleaned = cleaned.lower()
+    
+    # If the text is meant for Hindi or Arabic/Urdu, completely strip any remaining A-Z letters
+    # XTTS will severely hallucinate if it hits Latin characters while in hi/ar language mode.
+    if any("\u0900" <= c <= "\u097F" for c in cleaned) or any("\u0600" <= c <= "\u06FF" for c in cleaned):
+        cleaned = re.sub(r'[a-z]', '', cleaned)
+        
+    # Reduce multiple consecutive periods to a single period
+    cleaned = re.sub(r'\.{2,}', '.', cleaned)
+    
+    return cleaned
 
 def _xtts_synthesize(text: str, person_id: str, language: str = "en") -> str | None:
     """Synthesise text using Coqui XTTS-v2 (local). Returns filename or None."""
@@ -285,19 +313,23 @@ def _xtts_synthesize(text: str, person_id: str, language: str = "en") -> str | N
     if tts is None or not _xtts_available:
         return None
 
-    # Marathi is unsupported by XTTS-v2. Do not fallback to English/Hindi.
     if language == "mr":
         print("[voice] ⚠️ Marathi detected — unsupported by XTTS. Providing text-only response.")
         return None
+        
+    text = _clean_text_for_xtts(text)
 
     speaker_wavs = get_voice_samples(person_id)
     if not speaker_wavs:
         print("[voice] No voice sample — skipping XTTS synthesis.")
         return None
 
-    # Auto-detect Devanagari (Hindi) to prevent robot English accent
-    if language != "mr" and any("\u0900" <= c <= "\u097F" for c in text):
-        language = "hi"
+    # Auto-detect Devanagari (Hindi) or Arabic (Urdu) to prevent robot English accent/hallucinations
+    if language != "mr":
+        if any("\u0900" <= c <= "\u097F" for c in text):
+            language = "hi"
+        elif any("\u0600" <= c <= "\u06FF" for c in text):
+            language = "ar"
 
     os.makedirs(STATIC_DIR, exist_ok=True)
     filename    = f"response_{uuid.uuid4().hex[:12]}.wav"

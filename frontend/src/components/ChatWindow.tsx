@@ -72,9 +72,11 @@ export default function ChatWindow({
           (m: { id: string; is_user: boolean; text: string; audio_url?: string | null; created_at: string }) => ({
             id: m.id,
             role: m.is_user ? ("user" as const) : ("soul" as const),
-            text: m.text,
+            text: (m.is_user && m.text.includes("[VOICE]")) ? "🎤 Voice message" : m.text,
             audioUrl: m.audio_url ?? undefined,
+            memoryTopic: undefined, // History doesn't fetch memory topics easily yet
             timestamp: new Date(m.created_at),
+            autoPlay: false,
           })
         );
 
@@ -151,8 +153,9 @@ export default function ChatWindow({
     const soulMsgId = `soul-${Date.now()}`;
     setMessages((prev) => {
       const withoutLoading = prev.filter((m) => !m.isLoading);
+      const cleanUserText = finalUserText.includes("[VOICE]") ? "🎤 Voice message" : finalUserText;
       return withoutLoading.map((m) =>
-        m.id === userMsgId ? { ...m, text: finalUserText } : m
+        m.id === userMsgId ? { ...m, text: cleanUserText } : m
       ).concat({
         id: soulMsgId,
         role: "soul",
@@ -160,7 +163,7 @@ export default function ChatWindow({
         audioUrl,
         memoryTopic,
         timestamp: new Date(),
-        autoPlay: true,
+        autoPlay: false,
       });
     });
   };
@@ -258,7 +261,7 @@ export default function ChatWindow({
         await sendVoiceMessage(file);
       };
 
-      recorder.start(100); // collect in 100ms chunks for smoother data
+      recorder.start(); // Do NOT use timeslice, ensures well-formed WebM headers for backend
       setIsRecording(true);
     } catch {
       alert("Microphone access denied. Please allow microphone permissions.");

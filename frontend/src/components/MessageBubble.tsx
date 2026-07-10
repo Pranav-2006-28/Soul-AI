@@ -86,7 +86,9 @@ export default function MessageBubble({
                   fontFamily: "var(--font-family-body)",
                 }}
               >
-                {message.text}
+                {isUser && message.text.includes("[VOICE]") 
+                  ? "🎤 Voice message" 
+                  : message.text}
               </p>
 
               {/* Audio player (soul responses only) */}

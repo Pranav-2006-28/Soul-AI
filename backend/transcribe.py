@@ -55,6 +55,8 @@ def transcribe_audio(audio_path: str) -> dict:
     segments_gen, info = model.transcribe(
         audio_path,
         beam_size=5,
+        vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=500),
         # Don't force a language — let it auto-detect.
         # This supports mixed-language recordings (e.g., Hindi/English).
     )

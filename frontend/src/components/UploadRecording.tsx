@@ -26,6 +26,8 @@ const PROCESSING_STEPS = [
 
 export default function UploadRecording({ onComplete, onCancel }: UploadRecordingProps) {
   const [personName, setPersonName]             = useState("");
+  const [nickname, setNickname]                 = useState("");
+  const [relationship, setRelationship]         = useState("");
   const [selectedFile, setSelectedFile]         = useState<File | null>(null);
   const [isDragging, setIsDragging]             = useState(false);
   const [isProcessing, setIsProcessing]         = useState(false);
@@ -102,7 +104,7 @@ export default function UploadRecording({ onComplete, onCancel }: UploadRecordin
     setIsProcessing(true);
     setError(null);
     try {
-      const result = await uploadRecording(selectedFile, personName || "Loved One", selectedVoiceFile, selectedPhotoFile);
+      const result = await uploadRecording(selectedFile, personName || "Loved One", selectedVoiceFile, selectedPhotoFile, nickname, relationship);
       setActivePersonId(result.person_id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Upload failed";
@@ -264,6 +266,35 @@ export default function UploadRecording({ onComplete, onCancel }: UploadRecordin
                 autoComplete="off"
               />
               <p className="upload-name-hint">This is how they'll appear in the gallery.</p>
+            </div>
+          </div>
+
+          {/* Nickname & Relationship row */}
+          <div className="upload-identity-row" style={{ marginTop: "1rem" }}>
+            <div className="upload-name-col" style={{ flex: 1 }}>
+              <label className="upload-label">Special Nickname <span className="upload-optional">Optional</span></label>
+              <input
+                type="text"
+                placeholder="e.g. Beta, Champ, Son"
+                value={nickname}
+                onChange={e => setNickname(e.target.value)}
+                className="upload-input"
+                autoComplete="off"
+              />
+              <p className="upload-name-hint">What special name did they call you?</p>
+            </div>
+            
+            <div className="upload-name-col" style={{ flex: 1, marginLeft: "1rem" }}>
+              <label className="upload-label">Relationship <span className="upload-optional">Optional</span></label>
+              <input
+                type="text"
+                placeholder="e.g. My Father, Grandma"
+                value={relationship}
+                onChange={e => setRelationship(e.target.value)}
+                className="upload-input"
+                autoComplete="off"
+              />
+              <p className="upload-name-hint">Who are they to you?</p>
             </div>
           </div>
 
