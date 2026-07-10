@@ -70,8 +70,13 @@ npm run dev
 
 Visit `http://localhost:5173` in your browser.
 
-## 🔒 Privacy & Architecture
-All memory embeddings (ChromaDB) and metadata (SQLite) are stored locally in the `backend/data/` directory. By default, raw audio files and voice samples are strictly excluded from version control to maintain absolute privacy of the uploaded identities.
+## 🔒 Data Sovereignty & Architecture
+
+Soul AI is designed with a strict **Local-First Data Architecture** to guarantee absolute privacy and security for all uploaded identities, memories, and biometric data. 
+
+- **Local Vector & Relational Storage:** All conversational metadata (SQLite) and semantic memory embeddings (ChromaDB) are processed and housed entirely within the local `backend/data/` volume. 
+- **Biometric & Audio Isolation:** To comply with strict data privacy standards, all raw audio recordings, reference voice samples, and generated TTS artifacts are explicitly isolated and excluded from version control. 
+- **Zero-Leakage Guarantee:** No personal data, memories, or voice clones are ever committed to public repositories, ensuring that highly sensitive personal identities remain fully sovereign to the host machine.
 
 ---
 *Built with care for preserving what matters most.*
